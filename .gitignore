@@ -158,3 +158,8 @@ vite.config.ts.timestamp-*
 
 # macOS
 .DS_Store
+
+/generated/prisma
+
+# Prisma generated client
+src/generated/
