@@ -1,8 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -10,4 +5,526 @@ generator client {
 
 datasource db {
   provider = "mysql"
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  WITHDRAWN
+}
+
+enum EmailVerificationPurpose {
+  SIGNUP
+  FIND_ACCOUNT_ID
+  RESET_PASSWORD
+}
+
+enum DrinkType {
+  ICE
+  HOT
+}
+
+enum DrinkCategory {
+  NEW_SEASON
+  BESTSELLER
+  MILK_TEA
+  SMOOTHIE
+  ORIGINAL_TEA
+  FRUIT_TEA
+  COFFEE
+  YOGURT
+}
+
+// 음료가 지원하는 사이즈. L만(Jumbo 없음), J만(Jumbo만 있음), 둘 다.
+enum DrinkSizeOption {
+  BOTH
+  L_ONLY
+  J_ONLY
+}
+
+enum CupSize {
+  L
+  J
+}
+
+enum IceAmount {
+  LOW
+  NORMAL
+  HIGH
+}
+
+enum ReportTargetType {
+  USER
+  COMBINATION
+  TIP
+  COMMENT
+  POST
+}
+
+enum ReportStatus {
+  PENDING
+  RESOLVED
+  DISMISSED
+}
+
+enum InquiryType {
+  SERVICE
+  ACCOUNT
+  BUG
+  SUGGESTION
+  ETC
+}
+
+enum NotificationType {
+  REPLY
+  THUMB_MILESTONE
+  COUPON
+}
+
+enum NotificationTargetType {
+  COMBINATION
+  SNS_COMBINATION
+  POST
+  COMMENT
+  TIP
+}
+
+model User {
+  id              Int        @id @default(autoincrement())
+  accountId       String     @unique
+  email           String     @unique
+  passwordHash    String
+  nickname        String     @unique
+  role            UserRole   @default(USER)
+  status          UserStatus @default(ACTIVE)
+  marketingAgreed Boolean    @default(false)
+  locationAgreed  Boolean    @default(false)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  withdrawnAt     DateTime?
+
+  refreshTokens    RefreshToken[]
+  pushTokens       PushToken[]
+  combinations     Combination[]
+  combinationLikes CombinationLike[]
+  combinationSaves CombinationSave[]
+  snsCombinations  SnsCombination[]
+  snsLikes         SnsCombinationLike[]
+  snsSaves         SnsCombinationSave[]
+  tips             Tip[]
+  tipThumbs        TipThumb[]
+  comments         Comment[]
+  commentThumbs    CommentThumb[]
+  posts            Post[]
+  postLikes        PostLike[]
+  blocking         Block[]              @relation("Blocker")
+  blockedBy        Block[]              @relation("Blocked")
+  reports          Report[]             @relation("Reporter")
+  handledReports   Report[]             @relation("ReportHandler")
+  inquiries        Inquiry[]
+  inquiryAnswers   InquiryAnswer[]
+  notifications    Notification[]
+  withdrawal       Withdrawal?
+
+  @@map("users")
+}
+
+// 회원탈퇴 사유. 탈퇴한 뒤에도 관리자가 조회할 수 있게 사용자와 따로 보관한다.
+model Withdrawal {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @unique
+  reason    String   @db.Text
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("withdrawals")
+}
+
+// 이메일 인증 코드와 인증 완료 토큰. 코드와 토큰은 해시로 저장한다.
+model EmailVerification {
+  id             Int                      @id @default(autoincrement())
+  email          String
+  purpose        EmailVerificationPurpose
+  codeHash       String
+  attempts       Int                      @default(0)
+  expiresAt      DateTime
+  verifiedAt     DateTime?
+  tokenHash      String?                  @unique
+  tokenExpiresAt DateTime?
+  usedAt         DateTime?
+  createdAt      DateTime                 @default(now())
+
+  @@index([email, purpose, createdAt])
+  @@map("email_verifications")
+}
+
+model RefreshToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model PushToken {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_tokens")
+}
+
+// 같은 이름이 분류마다 있을 수 있어서(예: 베스트셀러와 프룻티&모어) 분류와 이름을 함께 유일하게 둔다.
+// iceOnly가 true면 HOT을 고를 수 없다.
+model Drink {
+  id         Int             @id @default(autoincrement())
+  name       String
+  category   DrinkCategory
+  series     String?
+  iceOnly    Boolean         @default(false)
+  sizeOption DrinkSizeOption @default(BOTH)
+  colorHex   String?
+  isActive   Boolean         @default(true)
+  sortOrder  Int             @default(0)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  combinations Combination[]
+
+  @@unique([category, name])
+  @@map("drinks")
+}
+
+// code는 앱이 토핑 그래픽을 연결하는 키다. (예: PEARL, ALOE)
+model Topping {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  combinationToppings CombinationTopping[]
+
+  @@map("toppings")
+}
+
+model Combination {
+  id        Int        @id @default(autoincrement())
+  authorId  Int
+  drinkId   Int
+  type      DrinkType
+  size      CupSize
+  sweetness Int
+  iceAmount IceAmount?
+  likeCount Int        @default(0)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  deletedAt DateTime?
+
+  author   User                 @relation(fields: [authorId], references: [id])
+  drink    Drink                @relation(fields: [drinkId], references: [id])
+  toppings CombinationTopping[]
+  likes    CombinationLike[]
+  saves    CombinationSave[]
+  tips     Tip[]
+  comments Comment[]
+
+  @@index([deletedAt, likeCount])
+  @@index([deletedAt, createdAt])
+  @@index([authorId])
+  @@map("combinations")
+}
+
+model CombinationTopping {
+  combinationId Int
+  toppingId     Int
+  quantity      Int @default(1) // 1(기본), 2(x2)
+
+  combination Combination @relation(fields: [combinationId], references: [id], onDelete: Cascade)
+  topping     Topping     @relation(fields: [toppingId], references: [id])
+
+  @@id([combinationId, toppingId])
+  @@index([toppingId])
+  @@map("combination_toppings")
+}
+
+model CombinationLike {
+  userId        Int
+  combinationId Int
+  createdAt     DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  combination Combination @relation(fields: [combinationId], references: [id], onDelete: Cascade)
+
+  @@id([userId, combinationId])
+  @@index([combinationId])
+  @@map("combination_likes")
+}
+
+model CombinationSave {
+  userId        Int
+  combinationId Int
+  createdAt     DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  combination Combination @relation(fields: [combinationId], references: [id], onDelete: Cascade)
+
+  @@id([userId, combinationId])
+  @@index([combinationId])
+  @@map("combination_saves")
+}
+
+model SnsCombination {
+  id          Int       @id @default(autoincrement())
+  createdById Int
+  name        String
+  description String?   @db.Text
+  imageUrl    String?
+  likeCount   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  createdBy User                 @relation(fields: [createdById], references: [id])
+  likes     SnsCombinationLike[]
+  saves     SnsCombinationSave[]
+  comments  Comment[]
+
+  @@index([deletedAt, createdAt])
+  @@index([createdById])
+  @@map("sns_combinations")
+}
+
+model SnsCombinationLike {
+  userId           Int
+  snsCombinationId Int
+  createdAt        DateTime @default(now())
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  snsCombination SnsCombination @relation(fields: [snsCombinationId], references: [id], onDelete: Cascade)
+
+  @@id([userId, snsCombinationId])
+  @@index([snsCombinationId])
+  @@map("sns_combination_likes")
+}
+
+model SnsCombinationSave {
+  userId           Int
+  snsCombinationId Int
+  createdAt        DateTime @default(now())
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  snsCombination SnsCombination @relation(fields: [snsCombinationId], references: [id], onDelete: Cascade)
+
+  @@id([userId, snsCombinationId])
+  @@index([snsCombinationId])
+  @@map("sns_combination_saves")
+}
+
+// 꿀팁은 일반 꿀조합에만 작성할 수 있다.
+model Tip {
+  id            Int       @id @default(autoincrement())
+  combinationId Int
+  authorId      Int
+  content       String    @db.Text
+  thumbCount    Int       @default(0)
+  createdAt     DateTime  @default(now())
+  deletedAt     DateTime?
+
+  combination Combination @relation(fields: [combinationId], references: [id], onDelete: Cascade)
+  author      User        @relation(fields: [authorId], references: [id])
+  thumbs      TipThumb[]
+
+  @@index([combinationId, deletedAt, thumbCount])
+  @@index([authorId])
+  @@map("tips")
+}
+
+model TipThumb {
+  userId    Int
+  tipId     Int
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tip  Tip  @relation(fields: [tipId], references: [id], onDelete: Cascade)
+
+  @@id([userId, tipId])
+  @@index([tipId])
+  @@map("tip_thumbs")
+}
+
+// 댓글은 꿀조합, SNS 인기 조합, 게시글 중 정확히 한 곳에만 달린다.
+// 세 대상 컬럼 중 하나만 채우는 규칙은 애플리케이션에서 검사한다.
+// 대댓글은 parentId로 연결하고 한 단계까지만 허용한다.
+model Comment {
+  id               Int       @id @default(autoincrement())
+  authorId         Int
+  content          String    @db.Text
+  combinationId    Int?
+  snsCombinationId Int?
+  postId           Int?
+  parentId         Int?
+  thumbCount       Int       @default(0)
+  createdAt        DateTime  @default(now())
+  deletedAt        DateTime?
+
+  author         User            @relation(fields: [authorId], references: [id])
+  combination    Combination?    @relation(fields: [combinationId], references: [id], onDelete: Cascade)
+  snsCombination SnsCombination? @relation(fields: [snsCombinationId], references: [id], onDelete: Cascade)
+  post           Post?           @relation(fields: [postId], references: [id], onDelete: Cascade)
+  parent         Comment?        @relation("Replies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies        Comment[]       @relation("Replies")
+  thumbs         CommentThumb[]
+
+  @@index([combinationId, parentId, thumbCount])
+  @@index([snsCombinationId, parentId, thumbCount])
+  @@index([postId, parentId, thumbCount])
+  @@index([parentId, createdAt])
+  @@index([authorId])
+  @@map("comments")
+}
+
+model CommentThumb {
+  userId    Int
+  commentId Int
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@id([userId, commentId])
+  @@index([commentId])
+  @@map("comment_thumbs")
+}
+
+model Post {
+  id           Int       @id @default(autoincrement())
+  authorId     Int
+  title        String
+  content      String    @db.Text
+  likeCount    Int       @default(0)
+  commentCount Int       @default(0)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  author   User       @relation(fields: [authorId], references: [id])
+  likes    PostLike[]
+  comments Comment[]
+
+  @@index([deletedAt, createdAt])
+  @@index([authorId])
+  @@map("posts")
+}
+
+model PostLike {
+  userId    Int
+  postId    Int
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([userId, postId])
+  @@index([postId])
+  @@map("post_likes")
+}
+
+model Block {
+  blockerId Int
+  blockedId Int
+  createdAt DateTime @default(now())
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("blocks")
+}
+
+// 신고 대상은 종류가 여러 개라 targetType과 targetId로 가리킨다. (외래 키 없음)
+model Report {
+  id          Int              @id @default(autoincrement())
+  reporterId  Int
+  targetType  ReportTargetType
+  targetId    Int
+  reason      String           @db.Text
+  status      ReportStatus     @default(PENDING)
+  handledById Int?
+  handledAt   DateTime?
+  createdAt   DateTime         @default(now())
+
+  reporter  User  @relation("Reporter", fields: [reporterId], references: [id])
+  handledBy User? @relation("ReportHandler", fields: [handledById], references: [id])
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+  @@index([reporterId])
+  @@index([handledById])
+  @@map("reports")
+}
+
+model Inquiry {
+  id        Int         @id @default(autoincrement())
+  userId    Int
+  type      InquiryType
+  title     String
+  content   String      @db.Text
+  createdAt DateTime    @default(now())
+
+  user   User           @relation(fields: [userId], references: [id])
+  answer InquiryAnswer?
+
+  @@index([userId, createdAt])
+  @@map("inquiries")
+}
+
+model InquiryAnswer {
+  id        Int      @id @default(autoincrement())
+  inquiryId Int      @unique
+  adminId   Int
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+
+  inquiry Inquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  admin   User    @relation(fields: [adminId], references: [id])
+
+  @@index([adminId])
+  @@map("inquiry_answers")
+}
+
+model Notification {
+  id         Int                     @id @default(autoincrement())
+  userId     Int
+  type       NotificationType
+  message    String
+  targetType NotificationTargetType?
+  targetId   Int?
+  readAt     DateTime?
+  createdAt  DateTime                @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("notifications")
 }
